@@ -1,140 +1,87 @@
-function toggleMenu() {
-  const menu = document.querySelector("#nav-menu, .nav-menu, .menu, nav ul");
-  const hamburger = document.querySelector("#hamburger, .hamburger, .menu-toggle");
-
-  if (!menu) return;
-
-  const isVisible = menu.classList.toggle("active") || menu.classList.toggle("open");
-  menu.hidden = false;
-  hamburger?.setAttribute("aria-expanded", String(isVisible));
-}
-
+"use strict";
 document.addEventListener("DOMContentLoaded", () => {
-  const hamburger = document.querySelector("#hamburger, .hamburger, .menu-toggle");
-  hamburger?.setAttribute("aria-expanded", "false");
-  hamburger?.addEventListener("click", toggleMenu);
-
-  document.querySelectorAll("nav a[href^='#']").forEach((link) => {
-    link.addEventListener("click", (event) => {
-      const target = document.getElementById(decodeURIComponent(link.hash.slice(1)));
-      if (!target) return;
-
-      event.preventDefault();
-      target.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
-          ? "auto"
-          : "smooth",
-        block: "start",
-      });
-      history.pushState(null, "", link.hash);
-    });
-  });
-});
-
-// Filter project cards by their data-category (or category class).
-function filterProjects(category = "all") {
-  const selected = String(category).trim().toLowerCase();
-  document
-    .querySelectorAll("#projects .project, #projects .project-card, .projects .project, .projects .project-card, #projects [data-category], .projects [data-category]")
-    .forEach((project) => {
-      const cardCategories = `${project.dataset.category || ""} ${project.className || ""}`
-        .toLowerCase()
-        .split(/[\s,]+/);
-      project.hidden = selected !== "all" && !cardCategories.includes(selected);
-    });
-}
-
-// Keep this available to category buttons using onclick="filterProjects('web')".
-window.filterProjects = filterProjects;
-
-document.addEventListener("DOMContentLoaded", () => {
-  // Open project images in a modal preview; click the backdrop or press Escape to close.
-  const lightbox = document.createElement("div");
-  lightbox.id = "project-lightbox";
-  lightbox.setAttribute("role", "dialog");
-  lightbox.setAttribute("aria-modal", "true");
-  lightbox.setAttribute("aria-label", "Project image preview");
-  lightbox.hidden = true;
-  lightbox.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.85);align-items:center;justify-content:center;padding:2rem;cursor:zoom-out";
-  const preview = document.createElement("img");
-  preview.style.cssText = "max-width:100%;max-height:100%;object-fit:contain";
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "×";
-  close.setAttribute("aria-label", "Close image preview");
-  close.style.cssText = "position:absolute;top:1rem;right:1rem;font-size:2rem;cursor:pointer";
-  lightbox.append(preview, close);
-  document.body.appendChild(lightbox);
-
-  function closeLightbox() {
-    lightbox.hidden = true;
-    preview.removeAttribute("src");
+  // Mobile navigation, including aria state and closing after selection.
+  const menuButton = document.getElementById("menu-toggle");
+  const navLinks = document.getElementById("nav-links");
+  function setMenu(open) {
+    navLinks.classList.toggle("open", open);
+    menuButton.setAttribute("aria-expanded", String(open));
+    menuButton.setAttribute("aria-label", open ? "Close navigation menu" : "Open navigation menu");
   }
-  close.addEventListener("click", closeLightbox);
-  lightbox.addEventListener("click", (event) => {
-    if (event.target === lightbox) closeLightbox();
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !lightbox.hidden) closeLightbox();
-  });
-  document.querySelectorAll("#projects .project img, #projects .project-card img, .projects .project img, .projects .project-card img").forEach((image) => {
-    image.tabIndex = 0;
-    image.style.cursor = "zoom-in";
-    const open = () => {
-      preview.src = image.currentSrc || image.src;
-      preview.alt = image.alt || "Project image preview";
-      lightbox.hidden = false;
-      lightbox.style.display = "flex";
-      close.focus();
-    };
-    image.addEventListener("click", open);
-    image.addEventListener("keydown", (event) => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        open();
-      }
+  menuButton.addEventListener("click", () => setMenu(!navLinks.classList.contains("open")));
+  navLinks.querySelectorAll("a").forEach(link => link.addEventListener("click", () => setMenu(false)));
+  document.addEventListener("keydown", event => { if (event.key === "Escape" && navLinks.classList.contains("open")) {setMenu(false); menuButton.focus();} });
+  document.getElementById("year").textContent = String(new Date().getFullYear());
+  // Scroll reveal only if supported and the user permits motion.
+  const revealItems = document.querySelectorAll(".reveal");
+  if ("IntersectionObserver" in window && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const observer = new IntersectionObserver((entries, current) => entries.forEach(entry => {
+      if (entry.isIntersecting) { entry.target.classList.add("is-visible"); current.unobserve(entry.target); }
+    }), {threshold: 0.08});
+    revealItems.forEach(item => {item.classList.add("will-reveal"); observer.observe(item);});
+  }
+  // Project filtering preserves all original project cards.
+  const cards = [...document.querySelectorAll("#projects .project-card")];
+  function filterProjects(category = "all") {
+    const selected = String(category).trim().toLowerCase();
+    let visible = 0;
+    cards.forEach(card => {
+      const categories = (card.dataset.category || "").toLowerCase().split(/\s+/);
+      card.hidden = selected !== "all" && !categories.includes(selected);
+      if (!card.hidden) visible++;
     });
+    document.querySelectorAll("[data-filter]").forEach(button => {
+      const active = button.dataset.filter === selected;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", String(active));
+    });
+    document.getElementById("filter-status").textContent = `${visible} projects shown`;
+  }
+  window.filterProjects = filterProjects;
+  document.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => filterProjects(button.dataset.filter)));
+  // Project image lightbox, with focus restoration and Escape support.
+  const lightbox = document.getElementById("lightbox");
+  const lightboxImage = document.getElementById("lightbox-image");
+  const closeButton = document.getElementById("lightbox-close");
+  let lastFocus = null;
+  function closeLightbox() {lightbox.hidden = true;lightboxImage.removeAttribute("src");lastFocus?.focus();}
+  closeButton.addEventListener("click", closeLightbox);
+  lightbox.addEventListener("click", event => {if (event.target === lightbox) closeLightbox();});
+  document.addEventListener("keydown", event => {
+    if (lightbox.hidden) return;
+    if (event.key === "Escape") closeLightbox();
+    if (event.key === "Tab") {event.preventDefault();closeButton.focus();}
   });
-
-  // Validate contact fields as the user types and prevent invalid submissions.
-  const form = document.querySelector("#contact form, form#contact-form, form.contact-form");
-  if (!form) return;
-
-  const fields = [
-    { field: form.querySelector('[name="name"], #name'), type: "text" },
-    { field: form.querySelector('[name="email"], #email'), type: "email" },
-    { field: form.querySelector('[name="message"], #message, textarea'), type: "text" },
-  ].filter(({ field }) => field);
-
-  function validate(field, type) {
+  document.querySelectorAll(".image-preview").forEach(button => button.addEventListener("click", () => {
+    const image = button.querySelector("img");
+    lastFocus = document.activeElement;
+    lightboxImage.src = image.currentSrc || image.src;
+    lightboxImage.alt = image.alt;
+    lightbox.hidden = false;
+    closeButton.focus();
+  }));
+  // Client-side validation only. This demo never sends or stores messages.
+  const form = document.getElementById("contact-form");
+  const fields = [{field:form.elements.name,type:"text"},{field:form.elements.email,type:"email"},{field:form.elements.message,type:"text"}];
+  function validate(field,type) {
     const value = field.value.trim();
     let message = value ? "" : "This field is required.";
-    if (!message && type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      message = "Enter a valid email address.";
-    }
-    field.required = true;
-    field.setAttribute("aria-invalid", String(Boolean(message)));
+    if (!message && type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) message = "Enter a valid email address.";
+    field.setAttribute("aria-invalid",String(Boolean(message)));
     let feedback = field.nextElementSibling;
     if (!feedback || !feedback.classList.contains("form-field-feedback")) {
-      feedback = document.createElement("small");
-      feedback.className = "form-field-feedback";
-      feedback.setAttribute("aria-live", "polite");
-      field.insertAdjacentElement("afterend", feedback);
+      feedback = document.createElement("small");feedback.className = "form-field-feedback";
+      feedback.setAttribute("aria-live","polite");field.insertAdjacentElement("afterend",feedback);
     }
     feedback.textContent = message;
     return !message;
   }
-
-  fields.forEach(({ field, type }) => {
-    field.required = true;
-    field.addEventListener("input", () => validate(field, type));
-    field.addEventListener("blur", () => validate(field, type));
-  });
-  form.addEventListener("submit", (event) => {
-    const valid = fields.map(({ field, type }) => validate(field, type)).every(Boolean);
-    if (!valid) {
-      event.preventDefault();
-      form.querySelector('[aria-invalid="true"]')?.focus();
-    }
+  fields.forEach(({field,type}) => {field.addEventListener("input",() => validate(field,type));field.addEventListener("blur",() => validate(field,type));});
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const results = fields.map(({field,type}) => validate(field,type));
+    const valid = results.every(Boolean);
+    document.getElementById("form-status").textContent = valid ? "Validation successful. This demonstration does not send messages." : "Please correct the highlighted fields.";
+    if (!valid) fields[results.indexOf(false)].field.focus();
   });
 });
